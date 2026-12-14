@@ -4,7 +4,7 @@ import { ndjson, streamAnswer, toSearchResults } from "@/lib/rag";
 import { FACTCHECK_SYSTEM } from "@/lib/prompts";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 60;
 
 /** Check a claim against the articles MariaDB finds for it. */
 export async function POST(req: NextRequest) {

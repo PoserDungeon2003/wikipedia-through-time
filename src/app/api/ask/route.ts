@@ -4,7 +4,7 @@ import { ndjson, streamAnswer, toSearchResults } from "@/lib/rag";
 import { ASK_SYSTEM } from "@/lib/prompts";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 60;
 
 /** Retrieve with hybrid search in MariaDB, then let Claude answer from those articles only. */
 export async function POST(req: NextRequest) {

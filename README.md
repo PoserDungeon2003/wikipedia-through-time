@@ -100,7 +100,7 @@ The app is a standard Next.js project; Vercel needs three things reachable from 
 3. **`ANTHROPIC_API_KEY`.**
 
 Then run `vercel deploy`, or import the repository in the Vercel dashboard and add the variables
-above. Routes that stream answers allow up to 120 s (`maxDuration`).
+above. Routes that stream answers allow up to 60 s (`maxDuration`), the most a temporary or Hobby deployment accepts.
 
 ## Data and licence
 

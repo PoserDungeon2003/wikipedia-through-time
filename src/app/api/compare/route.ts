@@ -6,7 +6,7 @@ import { ndjson, streamAnswer, toSearchResults } from "@/lib/rag";
 import { COMPARE_SYSTEM } from "@/lib/prompts";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 60;
 
 // Topics near the question that exist in at least two languages, closest first.
 const TOPICS_SQL = `SELECT a.wikidata_id, MIN(nn.distance) AS distance,
