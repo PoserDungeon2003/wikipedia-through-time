@@ -1,0 +1,62 @@
+# Local services for the Wikipedia RAG demo.
+#   docker compose up -d --wait mariadb ollama
+#   docker compose run --rm ollama-pull        # once: downloads bge-m3 (~1.2 GB)
+#   docker compose run --rm loader             # once: loads data/ into MariaDB
+services:
+  mariadb:
+    image: mariadb:lts            # vector search needs 11.7+
+    environment:
+      MARIADB_ROOT_PASSWORD: wikirag
+      MARIADB_DATABASE: wikirag
+      MARIADB_USER: wikirag
+      MARIADB_PASSWORD: wikirag
+    command: ["--max-allowed-packet=256M", "--mhnsw-max-cache-size=268435456"]
+    ports:
+      - "3307:3306"
+    volumes:
+      - mariadb-data:/var/lib/mysql
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      retries: 30
+
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      retries: 30
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    profiles: ["setup"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["ollama", "pull", "bge-m3"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  loader:
+    build: ./loader
+    profiles: ["setup"]
+    environment:
+      DB_HOST: mariadb
+      DB_PORT: "3306"
+      DB_USER: wikirag
+      DB_PASSWORD: wikirag
+      DB_NAME: wikirag
+    volumes:
+      - ./data:/data:ro
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
+volumes:
+  mariadb-data:
+  ollama-models:
