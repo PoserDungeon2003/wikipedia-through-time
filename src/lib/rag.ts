@@ -106,6 +106,9 @@ export async function streamAnswer(opts: {
   effort?: "low" | "medium" | "high";
   send: (e: StreamEvent) => void;
 }): Promise<void> {
+  if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+    throw new Error("Answers need a Claude API key: set ANTHROPIC_API_KEY on the server. Search and coverage gaps work without it.");
+  }
   const t = performance.now();
   // Claude Opus 5.5 can decline a request in a policy category; "default" fallbacks let the API
   // retry on a suitable model inside the same call instead of returning a bare refusal.

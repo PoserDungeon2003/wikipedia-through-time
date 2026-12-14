@@ -3,7 +3,8 @@ import { query } from "@/lib/db";
 import { describeError } from "@/lib/rag";
 
 export const runtime = "nodejs";
-export const revalidate = 3600;
+// Read at request time: the database is not reachable while Vercel builds.
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
@@ -15,12 +16,15 @@ export async function GET() {
         "SELECT COUNT(*) AS n FROM (SELECT wikidata_id FROM article WHERE wikidata_id IS NOT NULL GROUP BY wikidata_id HAVING COUNT(DISTINCT lang) = 3) t",
       ),
     ]);
-    return NextResponse.json({
+    return NextResponse.json(
+      {
       mariadb: version.rows[0].v,
       articles: Object.fromEntries(arts.rows.map((r) => [r.lang, r.n])),
       vectors: vecs.rows[0].n,
       topicsInAllThree: topics.rows[0].n,
-    });
+      },
+      { headers: { "cache-control": "public, s-maxage=3600, stale-while-revalidate=86400" } },
+    );
   } catch (err) {
     return NextResponse.json({ error: describeError(err) }, { status: 500 });
   }

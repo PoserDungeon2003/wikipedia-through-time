@@ -1,0 +1,288 @@
+"use client";
+
+import { Fragment, useCallback, useRef, useState, type ReactNode } from "react";
+import type { Source, StreamEvent } from "@/lib/rag";
+
+export const LANG_NAME: Record<string, string> = { fi: "Finnish", sv: "Swedish", en: "English" };
+
+export function LangBadge({ lang, state }: { lang: string; state?: "missing" | "weak" }) {
+  const title =
+    state === "missing"
+      ? `No ${LANG_NAME[lang]} article`
+      : state === "weak"
+        ? `${LANG_NAME[lang]} article is a stub or much shorter than the others`
+        : `${LANG_NAME[lang]} Wikipedia`;
+  return (
+    <span className={`lang ${lang} ${state ?? ""}`} title={title}>
+      {lang}
+    </span>
+  );
+}
+
+/** Link to the exact revision the answer was built from: what Wikipedia said at that moment. */
+export function revisionUrl(lang: string, revId: number) {
+  return `https://${lang}.wikipedia.org/w/index.php?oldid=${revId}`;
+}
+
+export function fmtMs(ms?: number) {
+  if (ms === undefined) return "";
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+}
+
+const SQL_FUNCS =
+  "VEC_DISTANCE_COSINE|VEC_FromText|MATCH|ROW_NUMBER|COALESCE|COUNT|MIN|MAX|AVG|SUM|ROUND|GROUP_CONCAT|CONCAT|DATE_FORMAT|LEFT|FIELD|CHAR_LENGTH";
+const SQL_KEYWORDS =
+  "WITH|RECURSIVE|SELECT|FROM|WHERE|JOIN|LEFT|STRAIGHT_JOIN|USING|ON|AND|OR|NOT|EXISTS|ORDER|BY|GROUP|HAVING|LIMIT|UNION|AS|DESC|IN|IS|NULL|DISTINCT|OVER|CAST|AGAINST";
+// A function name directly followed by "(" first, then plain keywords.
+const SQL_TOKEN = new RegExp(`\\b(${SQL_FUNCS})(?=\\()|\\b(${SQL_KEYWORDS})\\b`, "g");
+
+/** Colour keywords and functions with React spans (no innerHTML). */
+function highlightSql(sql: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  let i = 0;
+  for (const m of sql.matchAll(SQL_TOKEN)) {
+    if (m.index > last) out.push(sql.slice(last, m.index));
+    out.push(
+      <span key={i++} className={m[1] ? "fn" : "kw"}>
+        {m[0]}
+      </span>,
+    );
+    last = m.index + m[0].length;
+  }
+  out.push(sql.slice(last));
+  return out;
+}
+
+export function Hood({ title, sql, timing }: { title: string; sql: string | string[]; timing?: string }) {
+  const parts = Array.isArray(sql) ? sql : [sql];
+  return (
+    <details className="hood">
+      <summary>
+        Under the hood: {title}
+        {timing && <span className="timing">{timing}</span>}
+      </summary>
+      {parts.map((s, i) => (
+        <pre className="sql" key={i}>
+          {highlightSql(s.trim())}
+        </pre>
+      ))}
+    </details>
+  );
+}
+
+export interface Block {
+  text: string;
+  cites: { n: number; cited_text: string }[];
+}
+
+export interface StreamState {
+  running: boolean;
+  metas: Record<string, unknown>[];
+  sources: Source[];
+  blocks: Block[];
+  error: string | null;
+  done: { ms: number; model?: string; usage?: { input_tokens: number; output_tokens: number } } | null;
+  started: number;
+}
+
+const EMPTY: StreamState = { running: false, metas: [], sources: [], blocks: [], error: null, done: null, started: 0 };
+
+/** POST a JSON body and fold the NDJSON event stream into state. */
+export function useAnswerStream(url: string) {
+  const [state, setState] = useState<StreamState>(EMPTY);
+  const abort = useRef<AbortController | null>(null);
+
+  const run = useCallback(
+    async (body: unknown) => {
+      abort.current?.abort();
+      const ctrl = new AbortController();
+      abort.current = ctrl;
+      setState({ ...EMPTY, running: true, started: Date.now() });
+      const apply = (e: StreamEvent) =>
+        setState((s) => {
+          switch (e.t) {
+            case "meta":
+              return { ...s, metas: [...s.metas, e] };
+            case "sources":
+              return { ...s, sources: e.sources };
+            case "text": {
+              const blocks = [...s.blocks];
+              const b = blocks[e.block] ?? { text: "", cites: [] };
+              blocks[e.block] = { ...b, text: b.text + e.text };
+              return { ...s, blocks };
+            }
+            case "cite": {
+              const blocks = [...s.blocks];
+              const b = blocks[e.block] ?? { text: "", cites: [] };
+              blocks[e.block] = { ...b, cites: [...b.cites, { n: e.n, cited_text: e.cited_text }] };
+              return { ...s, blocks };
+            }
+            case "error":
+              return { ...s, error: e.message };
+            case "done":
+              return { ...s, done: { ms: e.ms, model: e.model, usage: e.usage } };
+          }
+        });
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+          signal: ctrl.signal,
+        });
+        if (!res.body) throw new Error(`Request failed (${res.status})`);
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let nl: number;
+          while ((nl = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (line) apply(JSON.parse(line) as StreamEvent);
+          }
+        }
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") setState((s) => ({ ...s, error: (err as Error).message }));
+      } finally {
+        if (abort.current === ctrl) setState((s) => ({ ...s, running: false }));
+      }
+    },
+    [url],
+  );
+  return { state, run };
+}
+
+/** Light inline formatting for model text: **bold** only. */
+function inline(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith("**") && part.endsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : <Fragment key={i}>{part}</Fragment>,
+  );
+}
+
+export function Answer({
+  blocks,
+  running,
+  active,
+  onCite,
+}: {
+  blocks: Block[];
+  running: boolean;
+  active: { n: number; cited_text: string } | null;
+  onCite: (c: { n: number; cited_text: string }) => void;
+}) {
+  return (
+    <div className="answer">
+      <p>
+        {blocks.map((b, i) => {
+          const seen = new Set<number>();
+          return (
+            <Fragment key={i}>
+              <span className="block">{inline(b.text)}</span>
+              {b.cites.map((c, j) => {
+                if (seen.has(c.n)) return null;
+                seen.add(c.n);
+                const isActive = active?.n === c.n && active.cited_text === c.cited_text;
+                return (
+                  <button
+                    key={j}
+                    className={`cite ${isActive ? "active" : ""}`}
+                    title={c.cited_text.slice(0, 300)}
+                    onClick={() => onCite(c)}
+                  >
+                    {c.n}
+                  </button>
+                );
+              })}
+            </Fragment>
+          );
+        })}
+        {running && <span className="cursor" />}
+      </p>
+    </div>
+  );
+}
+
+export function Sources({ sources, active }: { sources: Source[]; active: number | null }) {
+  return (
+    <div className="sources">
+      {sources.map((s) => (
+        <div key={s.n} className={`source ${active === s.n ? "active" : ""}`} id={`src-${s.n}`}>
+          <div className="n">{s.n}</div>
+          <div>
+            <div>
+              <LangBadge lang={s.lang} />{" "}
+              <a className="t" href={s.url} target="_blank" rel="noreferrer">
+                {s.title}
+              </a>
+            </div>
+            <div className="m">
+              <a href={revisionUrl(s.lang, s.rev_id)} target="_blank" rel="noreferrer" title="The exact version the answer was built from">
+                revision {s.rev_id}
+              </a>{" "}
+              · {s.date_modified ?? "date unknown"}
+              {s.used_chars < s.total_chars * 0.95 && ` · first ${Math.round((100 * s.used_chars) / s.total_chars)}% read`}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Quote({ cite, sources }: { cite: { n: number; cited_text: string } | null; sources: Source[] }) {
+  if (!cite) return null;
+  const s = sources.find((x) => x.n === cite.n);
+  return (
+    <div className="quote">
+      {cite.cited_text.trim()}
+      {s && (
+        <span className="from">
+          — [{s.n}] {s.title}, {LANG_NAME[s.lang]} Wikipedia ({s.date_modified})
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function Examples({ items, onPick }: { items: [string, string][]; onPick: (q: string) => void }) {
+  return (
+    <div className="examples">
+      {items.map(([lang, q]) => (
+        <button key={q} className="chip" onClick={() => onPick(q)}>
+          <span className="l">{lang}</span>
+          {q}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function StreamFooter({ state }: { state: StreamState }) {
+  const retrieval = state.metas.find((m) => m.stage === "retrieval" || m.stage === "topic") as
+    | { sql: string; timings: { embed_ms?: number; sql_ms: number }; embedProvider?: string }
+    | undefined;
+  if (!retrieval) return null;
+  const t = retrieval.timings;
+  const timing = [
+    t.embed_ms !== undefined && `embed ${fmtMs(t.embed_ms)}`,
+    `MariaDB ${fmtMs(t.sql_ms)}`,
+    state.done && `Claude ${fmtMs(state.done.ms)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <>
+      <Hood title="the retrieval query MariaDB ran" sql={retrieval.sql} timing={timing} />
+      {state.done?.usage && (
+        <p className="muted" style={{ marginTop: 8 }}>
+          {state.done.model} · {state.done.usage.input_tokens.toLocaleString()} tokens in, {state.done.usage.output_tokens.toLocaleString()} out
+        </p>
+      )}
+    </>
+  );
+}

@@ -28,7 +28,7 @@ FROM (SELECT lang, page_id,
 JOIN article a USING (lang, page_id)
 GROUP BY COALESCE(a.wikidata_id, CONCAT(a.lang, ':', a.page_id))
 ORDER BY distance
-LIMIT 40`;
+LIMIT 25`;
 
 export async function neighbourhoodGaps(q: string) {
   const e = await embed(q);
@@ -96,6 +96,7 @@ SELECT f.title, f.url, f.len AS fi_chars,
         WHERE o.wikidata_id = f.wikidata_id AND o.lang <> 'fi') AS other_langs
 FROM arts f
 WHERE f.lang = 'fi'
+  AND f.title NOT LIKE 'Luettelo%' AND f.title NOT LIKE 'Lista %'   -- skip list articles
   AND NOT EXISTS (SELECT 1 FROM article t
                   WHERE t.wikidata_id = f.wikidata_id AND t.lang = ?)
 ORDER BY f.len DESC

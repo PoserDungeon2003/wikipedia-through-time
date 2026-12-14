@@ -23,6 +23,8 @@ services:
 
   ollama:
     image: ollama/ollama:latest
+    environment:
+      OLLAMA_KEEP_ALIVE: "-1"     # keep bge-m3 loaded; a cold load takes ~15 s
     ports:
       - "11434:11434"
     volumes:
