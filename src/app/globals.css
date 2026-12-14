@@ -188,7 +188,9 @@ a:hover .lang:not(.missing) { filter: brightness(1.12); }
   font: 14.5px/1.55 var(--sans); color: var(--ink-2); white-space: pre-wrap; border-radius: 0 8px 8px 0;
   animation: slidein 0.35s var(--ease) backwards; transform-origin: top;
 }
-.quote .from { display: block; font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+/* A cited passage can be a whole section: cap it and let it scroll. */
+.quote { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.quote .from { position: sticky; bottom: -10px; display: block; font-size: 12px; color: var(--ink-3); margin: 6px -14px -10px; padding: 8px 14px; background: linear-gradient(transparent, var(--accent-soft) 35%); }
 
 .verdict {
   display: inline-flex; align-items: center; gap: 8px; font: 700 13px/1 var(--sans); letter-spacing: 0.05em;
