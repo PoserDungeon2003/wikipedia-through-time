@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Answer, Examples, LANG_NAME, LangBadge, Quote, revisionUrl, StreamFooter, useAnswerStream } from "./shared";
+import { Answer, Examples, LANG_NAME, LangBadge, nth, Quote, revisionUrl, Skeleton, SkeletonLines, StreamFooter, useAnswerStream } from "./shared";
 
 interface Candidate {
   wikidata_id: string;
@@ -55,14 +55,14 @@ export function CompareTab() {
         }}
       >
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="A topic, e.g. the Finnish Civil War" aria-label="Topic" />
-        <button className="btn" disabled={state.running || !q.trim()}>
+        <button className={`btn ${state.running ? "busy" : ""}`} disabled={state.running || !q.trim()}>
           Compare
         </button>
       </form>
       <Examples items={EXAMPLES} onPick={go} />
 
       {state.error && <div className="error">{state.error}</div>}
-      {state.running && !state.sources.length && <div className="loading">Finding the topic in MariaDB…</div>}
+      {state.running && !state.sources.length && <Skeleton cards={2} label="Finding the topic in MariaDB…" />}
 
       {state.sources.length > 0 && (
         <div className="section">
@@ -80,8 +80,8 @@ export function CompareTab() {
                 </tr>
               </thead>
               <tbody>
-                {state.sources.map((s) => (
-                  <tr key={s.n}>
+                {state.sources.map((s, i) => (
+                  <tr key={s.n} className="stagger" style={nth(i)}>
                     <td>{s.n}</td>
                     <td>
                       <LangBadge lang={s.lang} /> {LANG_NAME[s.lang]}
@@ -94,7 +94,7 @@ export function CompareTab() {
                     <td>{s.total_chars.toLocaleString()} chars</td>
                     <td>
                       <div className="bar">
-                        <span style={{ width: `${(100 * s.total_chars) / longest}%`, background: `var(--${s.lang})` }} />
+                        <span style={{ ...nth(i), width: `${(100 * s.total_chars) / longest}%`, background: `var(--${s.lang})` }} />
                       </div>
                     </td>
                     <td>
@@ -110,10 +110,11 @@ export function CompareTab() {
           {shownCandidates.length > 1 && (
             <div className="cands">
               <span className="muted">Not the topic you meant?</span>
-              {shownCandidates.slice(1).map((c) => (
+              {shownCandidates.slice(1).map((c, i) => (
                 <button
                   key={c.wikidata_id}
                   className="chip"
+                  style={nth(i)}
                   onClick={() => {
                     setActive(null);
                     run({ wikidata_id: c.wikidata_id });
@@ -129,7 +130,7 @@ export function CompareTab() {
             <h2>How the editions differ</h2>
             <div className="card">
               {state.blocks.length === 0 && state.running && (
-                <div className="loading">Gemini is reading {state.sources.length} editions…</div>
+                <SkeletonLines label={`Gemini is reading ${state.sources.length} editions…`} />
               )}
               <Answer blocks={state.blocks} running={state.running} active={active} onCite={setActive} />
               <Quote cite={active} sources={state.sources} />

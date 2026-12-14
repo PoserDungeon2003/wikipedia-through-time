@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { AskTab } from "./AskTab";
 import { CompareTab } from "./CompareTab";
 import { GapsTab } from "./GapsTab";
 import { SearchTab } from "./SearchTab";
+import { CountUp } from "./shared";
 
 const TABS = [
   { id: "ask", label: "Ask" },
@@ -26,6 +27,19 @@ interface Stats {
 export function App() {
   const [tab, setTab] = useState<TabId>("ask");
   const [stats, setStats] = useState<Stats | null>(null);
+  const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
+  const [ink, setInk] = useState<{ left: number; width: number } | null>(null);
+
+  // Move the underline to the selected tab (and keep it there when the window resizes).
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = tabRefs.current[tab];
+      if (el) setInk({ left: el.offsetLeft + 8, width: el.offsetWidth - 16 });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [tab]);
 
   useEffect(() => {
     const fromHash = window.location.hash.slice(1) as TabId;
@@ -54,19 +68,19 @@ export function App() {
           <div className="stats">
             {stats && !stats.error ? (
               <>
-                <span>
+                <span style={{ "--i": 0 } as CSSProperties}>
                   <span className="dot" />
                   MariaDB <b>{stats.mariadb.split("-")[0]}</b>
                 </span>
-                <span>
-                  <b>{total.toLocaleString()}</b> articles (fi {stats.articles.fi?.toLocaleString()} · sv{" "}
+                <span style={{ "--i": 1 } as CSSProperties}>
+                  <b><CountUp value={total} /></b> articles (fi {stats.articles.fi?.toLocaleString()} · sv{" "}
                   {stats.articles.sv?.toLocaleString()} · en {stats.articles.en?.toLocaleString()})
                 </span>
-                <span>
-                  <b>{stats.vectors.toLocaleString()}</b> bge-m3 vectors · HNSW index
+                <span style={{ "--i": 2 } as CSSProperties}>
+                  <b><CountUp value={stats.vectors} /></b> bge-m3 vectors · HNSW index
                 </span>
-                <span>
-                  <b>{stats.topicsInAllThree.toLocaleString()}</b> topics in all three languages
+                <span style={{ "--i": 3 } as CSSProperties}>
+                  <b><CountUp value={stats.topicsInAllThree} /></b> topics in all three languages
                 </span>
               </>
             ) : (
@@ -78,20 +92,30 @@ export function App() {
           </div>
           <nav className="tabs" role="tablist">
             {TABS.map((t) => (
-              <button key={t.id} role="tab" className="tab" aria-selected={tab === t.id} onClick={() => select(t.id)}>
+              <button
+                key={t.id}
+                ref={(el) => {
+                  tabRefs.current[t.id] = el;
+                }}
+                role="tab"
+                className="tab"
+                aria-selected={tab === t.id}
+                onClick={() => select(t.id)}
+              >
                 {t.label}
               </button>
             ))}
+            {ink && <span className="tab-ink" style={{ width: ink.width, transform: `translateX(${ink.left}px)` }} />}
           </nav>
         </div>
       </header>
       <main className="wrap">
         {/* Tabs stay mounted so a running answer survives switching tabs. */}
-        <div hidden={tab !== "ask"}><AskTab variant="ask" /></div>
-        <div hidden={tab !== "search"}><SearchTab /></div>
-        <div hidden={tab !== "factcheck"}><AskTab variant="factcheck" /></div>
-        <div hidden={tab !== "compare"}><CompareTab /></div>
-        <div hidden={tab !== "gaps"}><GapsTab /></div>
+        <div className="panel" hidden={tab !== "ask"}><AskTab variant="ask" /></div>
+        <div className="panel" hidden={tab !== "search"}><SearchTab /></div>
+        <div className="panel" hidden={tab !== "factcheck"}><AskTab variant="factcheck" /></div>
+        <div className="panel" hidden={tab !== "compare"}><CompareTab /></div>
+        <div className="panel" hidden={tab !== "gaps"}><GapsTab /></div>
       </main>
       <footer>
         <div className="wrap">

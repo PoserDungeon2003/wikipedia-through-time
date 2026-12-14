@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Answer, Examples, Quote, Sources, StreamFooter, useAnswerStream, type Block } from "./shared";
+import { Answer, Examples, Quote, SkeletonLines, Sources, StreamFooter, useAnswerStream, type Block } from "./shared";
 
 type Variant = "ask" | "factcheck";
 
@@ -45,6 +45,7 @@ const COPY: Record<Variant, { intro: React.ReactNode; placeholder: string; butto
 };
 
 const VERDICTS = ["PARTLY SUPPORTED", "NOT IN SOURCES", "SUPPORTED", "CONTRADICTED"];
+const VERDICT_ICON: Record<string, string> = { SUPPORTED: "✓", PARTLY: "~", CONTRADICTED: "✕", NOT: "?" };
 
 /** Pull the "VERDICT: X" first line out of the answer text. */
 function splitVerdict(blocks: Block[]): { verdict: string | null; blocks: Block[] } {
@@ -83,22 +84,49 @@ export function AskTab({ variant }: { variant: Variant }) {
         }}
       >
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={copy.placeholder} aria-label={copy.button} />
-        <button className="btn" disabled={state.running || !q.trim()}>
+        <button className={`btn ${state.running ? "busy" : ""}`} disabled={state.running || !q.trim()}>
           {copy.button}
         </button>
       </form>
       <Examples items={copy.examples} onPick={go} />
 
       {state.error && <div className="error">{state.error}</div>}
-      {state.running && !state.sources.length && <div className="loading">{copy.working}</div>}
+      {state.running && !state.sources.length && (
+        <div className="section split" aria-busy="true">
+          <div>
+            <h2>{variant === "ask" ? "Answer" : "Verdict"}</h2>
+            <div className="card">
+              <SkeletonLines label={copy.working} />
+            </div>
+          </div>
+          <div>
+            <h2>Sources</h2>
+            <div className="skeleton" style={{ marginTop: 0 }}>
+              {[0, 1, 2].map((i) => (
+                <div className="skel-card" key={i}>
+                  <div className="skel w75" />
+                  <div className="skel w60" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {state.sources.length > 0 && (
         <div className="section split">
           <div>
             <h2>{variant === "ask" ? "Answer" : "Verdict"}</h2>
             <div className="card">
-              {verdict && <div className={`verdict ${verdict.split(" ")[0]}`}>{verdict.toLowerCase()}</div>}
-              {blocks.length === 0 && answering && <div className="loading">Gemini is reading {state.sources.length} articles…</div>}
+              {verdict && (
+                <div className={`verdict ${verdict.split(" ")[0]}`}>
+                  <span className="vi">
+                    <span>{VERDICT_ICON[verdict.split(" ")[0]] ?? "?"}</span>
+                  </span>
+                  {verdict.toLowerCase()}
+                </div>
+              )}
+              {blocks.length === 0 && answering && <SkeletonLines label={`Gemini is reading ${state.sources.length} articles…`} />}
               <Answer blocks={blocks} running={state.running} active={active} onCite={setActive} />
               <Quote cite={active} sources={state.sources} />
             </div>

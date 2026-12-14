@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Source, StreamEvent } from "@/lib/rag";
 
 export const LANG_NAME: Record<string, string> = { fi: "Finnish", sv: "Swedish", en: "English" };
@@ -16,6 +16,58 @@ export function LangBadge({ lang, state }: { lang: string; state?: "missing" | "
     <span className={`lang ${lang} ${state ?? ""}`} title={title}>
       {lang}
     </span>
+  );
+}
+
+/** Position in a staggered list, read by the .stagger animation delay. */
+export const nth = (i: number) => ({ "--i": i }) as CSSProperties;
+
+/** A number that counts up from zero when it first appears. */
+export function CountUp({ value, ms = 900 }: { value: number; ms?: number }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (t: number) => {
+      const p = still ? 1 : Math.min(1, (t - t0) / ms);
+      setN(Math.round(value * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value, ms]);
+  return <>{n.toLocaleString()}</>;
+}
+
+/** Shimmering placeholder cards shown while results load. */
+export function Skeleton({ cards = 3, label }: { cards?: number; label?: string }) {
+  return (
+    <div className="section" aria-busy="true">
+      {label && <div className="loading">{label}</div>}
+      <div className="skeleton">
+        {Array.from({ length: cards }, (_, i) => (
+          <div className="skel-card stagger" key={i} style={nth(i)}>
+            <div className="skel title" />
+            <div className="skel w90" />
+            <div className="skel w75" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Placeholder lines inside a card while the model reads the sources. */
+export function SkeletonLines({ label }: { label: string }) {
+  return (
+    <div aria-busy="true">
+      <div className="loading" style={{ marginTop: 0 }}>{label}</div>
+      <div className="skel w90" />
+      <div className="skel w75" />
+      <div className="skel w90" />
+      <div className="skel w60" />
+    </div>
   );
 }
 
@@ -226,10 +278,14 @@ export function Answer({
 }
 
 export function Sources({ sources, active }: { sources: Source[]; active: number | null }) {
+  // Bring the cited source into view (it may be below the fold on narrow screens).
+  useEffect(() => {
+    if (active !== null) document.getElementById(`src-${active}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [active]);
   return (
     <div className="sources">
-      {sources.map((s) => (
-        <div key={s.n} className={`source ${active === s.n ? "active" : ""}`} id={`src-${s.n}`}>
+      {sources.map((s, i) => (
+        <div key={s.n} className={`source stagger ${active === s.n ? "active" : ""}`} id={`src-${s.n}`} style={nth(i)}>
           <div className="n">{s.n}</div>
           <div>
             <div>
@@ -256,7 +312,7 @@ export function Quote({ cite, sources }: { cite: { n: number; cited_text: string
   if (!cite) return null;
   const s = sources.find((x) => x.n === cite.n);
   return (
-    <div className="quote">
+    <div className="quote" key={`${cite.n}:${cite.cited_text.slice(0, 40)}`}>
       {cite.cited_text.replace(/^#+\s*/gm, "").trim()}
       {s && (
         <span className="from">
@@ -270,8 +326,8 @@ export function Quote({ cite, sources }: { cite: { n: number; cited_text: string
 export function Examples({ items, onPick }: { items: [string, string][]; onPick: (q: string) => void }) {
   return (
     <div className="examples">
-      {items.map(([lang, q]) => (
-        <button key={q} className="chip" onClick={() => onPick(q)}>
+      {items.map(([lang, q], i) => (
+        <button key={q} className="chip" style={nth(i)} onClick={() => onPick(q)}>
           <span className="l">{lang}</span>
           {q}
         </button>

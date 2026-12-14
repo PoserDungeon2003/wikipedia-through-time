@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Topic } from "@/lib/gaps";
-import { Examples, fmtMs, Hood, LANG_NAME, LangBadge } from "./shared";
+import { Examples, fmtMs, Hood, LANG_NAME, LangBadge, nth, Skeleton } from "./shared";
 
 interface GapsResponse {
   neighbourhood: { topics: Topic[]; sql: string; timings: { embed_ms: number; sql_ms: number } } | null;
@@ -82,7 +82,7 @@ export function GapsTab() {
         }}
       >
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="A theme, e.g. women's suffrage" aria-label="Theme" />
-        <button className="btn" disabled={loading}>
+        <button className={`btn ${loading ? "busy" : ""}`} disabled={loading}>
           Find gaps
         </button>
       </form>
@@ -114,7 +114,7 @@ export function GapsTab() {
       <Examples items={EXAMPLES} onPick={(x) => go(x)} />
 
       {error && <div className="error">{error}</div>}
-      {loading && <div className="loading">Querying MariaDB…</div>}
+      {loading && <Skeleton cards={4} label="Querying MariaDB…" />}
 
       {data?.neighbourhood && !loading && (
         <div className="section">
@@ -124,7 +124,7 @@ export function GapsTab() {
               const main = t.versions.find((v) => v.lang === "en") ?? t.versions[0];
               const lens = Object.fromEntries(t.versions.map((v) => [v.lang, v.length]));
               return (
-                <div className="topic" key={t.wikidata_id ?? i}>
+                <div className="topic stagger" style={nth(i)} key={t.wikidata_id ?? i}>
                   <span className="langs">
                     {LANGS.map((l) => {
                       const v = t.versions.find((x) => x.lang === l);
@@ -173,15 +173,15 @@ export function GapsTab() {
                 </tr>
               </thead>
               <tbody>
-                {cov.map((c) => (
-                  <tr key={c.lang}>
+                {cov.map((c, i) => (
+                  <tr key={c.lang} className="stagger" style={nth(i)}>
                     <td>
                       <LangBadge lang={c.lang} /> {LANG_NAME[c.lang]}
                     </td>
                     <td>{c.articles.toLocaleString()}</td>
                     <td>
                       <div className="bar">
-                        <span style={{ width: `${Math.min(100, (100 * c.articles) / (fiCount || 1))}%`, background: `var(--${c.lang})` }} />
+                        <span style={{ ...nth(i), width: `${Math.min(100, (100 * c.articles) / (fiCount || 1))}%`, background: `var(--${c.lang})` }} />
                       </div>
                     </td>
                     <td>{c.avg_chars.toLocaleString()} chars</td>
@@ -197,8 +197,8 @@ export function GapsTab() {
           <div className="section">
             <h2>Translation candidates: longest Finnish articles with no {LANG_NAME[data.category.target]} version</h2>
             <div className="topics">
-              {data.category.missing.map((m) => (
-                <div className="topic" key={m.url}>
+              {data.category.missing.map((m, i) => (
+                <div className="topic stagger" style={nth(i)} key={m.url}>
                   <span className="langs">
                     {LANGS.map((l) =>
                       l === "fi" || m.other_langs?.includes(l) ? <LangBadge key={l} lang={l} /> : <LangBadge key={l} lang={l} state="missing" />,

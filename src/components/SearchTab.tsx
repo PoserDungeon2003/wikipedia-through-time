@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Hit, LangVersion, Mode } from "@/lib/search";
-import { Examples, fmtMs, Hood, LangBadge } from "./shared";
+import { Examples, fmtMs, Hood, LangBadge, nth, Skeleton } from "./shared";
 
 interface SearchResponse {
   mode: Mode;
@@ -80,7 +80,7 @@ export function SearchTab({ initial }: { initial?: string }) {
         }}
       >
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search in any language…" aria-label="Search" />
-        <button className="btn" disabled={loading || !q.trim()}>
+        <button className={`btn ${loading ? "busy" : ""}`} disabled={loading || !q.trim()}>
           Search
         </button>
       </form>
@@ -129,17 +129,17 @@ export function SearchTab({ initial }: { initial?: string }) {
       <Examples items={EXAMPLES} onPick={(x) => go(x)} />
 
       {error && <div className="error">{error}</div>}
-      {loading && <div className="loading">Embedding the question and searching MariaDB…</div>}
+      {loading && <Skeleton cards={4} label="Embedding the question and searching MariaDB…" />}
       {data && !loading && (
         <div className="section">
           <h2>
             {data.hits.length} results · {MODES.find((m) => m.id === data.mode)?.label}
           </h2>
           <div className="hits">
-            {data.hits.map((h) => {
+            {data.hits.map((h, i) => {
               const others = (h.wikidata_id && data.versions[h.wikidata_id]?.filter((v) => v.lang !== h.lang)) || [];
               return (
-                <div className="hit" key={`${h.lang}:${h.page_id}`}>
+                <div className="hit stagger" style={nth(i)} key={`${h.lang}:${h.page_id}`}>
                   <div className="hit-top">
                     <LangBadge lang={h.lang} />
                     <a className="hit-title" href={h.url} target="_blank" rel="noreferrer">
