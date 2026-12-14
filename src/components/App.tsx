@@ -72,7 +72,7 @@ export function App() {
             ) : (
               <span>
                 <span className="dot off" />
-                {stats?.error ? `Database unavailable: ${stats.error}` : "Connecting to MariaDB…"}
+                {stats?.error ?? "Connecting to MariaDB…"}
               </span>
             )}
           </div>

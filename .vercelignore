@@ -1,0 +1,7 @@
+data/
+loader/
+db/
+scripts/
+*.pdf
+.env*
+!.env.example

@@ -9,6 +9,8 @@
  *   huggingface Hugging Face Inference (feature-extraction), needs HF_TOKEN
  */
 
+import { assertBackend } from "./db";
+
 const DIMENSIONS = 1024;
 
 export interface EmbedResult {
@@ -18,6 +20,7 @@ export interface EmbedResult {
 }
 
 export async function embed(text: string): Promise<EmbedResult> {
+  assertBackend();
   const provider = process.env.EMBEDDING_PROVIDER ?? "ollama";
   const t = performance.now();
   let vector: number[];

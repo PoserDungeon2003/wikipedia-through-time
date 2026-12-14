@@ -43,7 +43,19 @@ function fromUrl(url: string): PoolConfig {
   };
 }
 
+export const PREVIEW_MESSAGE =
+  "This deployment is a UI preview: no MariaDB or embedding backend is connected. " +
+  "Run it locally with Docker to search the 29,460 articles (see the README).";
+
+/** On Vercel with no database configured, fail fast with an explanation instead of a timeout. */
+export function assertBackend(): void {
+  if (process.env.VERCEL && !process.env.DATABASE_URL && !process.env.DB_HOST) {
+    throw new Error(PREVIEW_MESSAGE);
+  }
+}
+
 export function pool(): Pool {
+  assertBackend();
   globalThis.__wikiPool ??= createPool();
   return globalThis.__wikiPool;
 }
