@@ -1,0 +1,16 @@
+# Downloaded dataset files (fetched by scripts/download-data.sh)
+data/*.parquet
+data/*.tsv
+data/SHA256SUMS
+!data/test-questions.tsv
+
+node_modules/
+.next/
+out/
+.vercel/
+.env
+.env*.local
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+__pycache__/
