@@ -23,6 +23,8 @@ const cases: [string[], string][] = [
   [["Ends with [1.1]"], "T0:Ends with  | C0:1=P11"],
   [["Unfinished [2."], "T0:Unfinished [2."],
   [["A.[2.4]", " ", "B."], "T0:A. | C0:2=P24 | T1: B."],
+  [["Areas.[1.,7] [2.4] Next"], "T0:Areas. | C0:2=P24 | T1: Next"],
+  [["In [1918] and [3.1,] then"], "T0:In [1918] and  | C0:3=P31 | T1: then"],
 ];
 let fail = 0;
 for (const [chunks, want] of cases) { const got = run(chunks); if (got !== want) { fail++; console.log("FAIL", JSON.stringify(chunks), "\n  got ", got, "\n  want", want); } }

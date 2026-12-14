@@ -20,6 +20,40 @@ Built for the MariaDB *Wikipedia Through Time* challenge (Junction), RAG track, 
 Every view has an **Under the hood** panel with the SQL MariaDB ran and how long the embedding,
 the SQL and the answer took.
 
+## Screenshots
+
+### Ask: cited answers from the Finnish, Swedish and English articles
+
+The question is in English, and most of the answer comes from Finnish articles. Click a citation to see the
+quoted paragraph and a link to the exact revision it came from.
+
+![Ask: a cited answer about the Karelia question, with one quoted passage open and the source list](docs/screenshots/ask.png)
+
+### Semantic search: results by meaning, with the SQL that found them
+
+Each hit lists its versions in the other languages. The open *Under the hood* panel shows the HNSW vector
+query and how long the embedding and the SQL took.
+
+![Semantic search for the treaty that ended the Winter War, with the SQL panel open](docs/screenshots/search.png)
+
+### Fact-check: a verdict based on Wikipedia, not on the model's own knowledge
+
+![Fact-check of the claim that Mannerheim was Finland's first president: CONTRADICTED, with cited passages](docs/screenshots/factcheck.png)
+
+### Compare languages: how the fi, sv and en editions differ
+
+The articles are matched across languages by Wikidata ID. Gemini lists what only one edition says, where the
+editions disagree (here, the death tolls) and how their framing differs. Every point is cited.
+
+![Comparison of the Finnish, Swedish and English articles on the Finnish Civil War](docs/screenshots/compare.png)
+
+### Coverage gaps: what is missing in each language
+
+Shows related topics that have no article or only a stub in some language, and the coverage of each language
+across a category tree.
+
+![Coverage gaps around women's suffrage in Finland, and per-language coverage of a category](docs/screenshots/gaps.png)
+
 ## How MariaDB is used
 
 - **`VECTOR(1024)` with an HNSW index** (`M=16`, `DISTANCE=cosine`, `mhnsw_ef_search=80`). The

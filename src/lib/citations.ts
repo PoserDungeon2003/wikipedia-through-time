@@ -12,6 +12,9 @@ export type CitationEvent =
 
 // "[2.4]", "[2.4, 3.1]" or "[2.4; 3.1]".
 const MARKER = /^\[(\d+\.\d+(?:\s*[,;]\s*\d+\.\d+)*)\]/;
+// A garbled marker such as "[1.,7]": digits with dots/commas in brackets. Its valid ids are kept
+// and the rest is hidden, instead of showing the reader stray brackets.
+const GARBLED = /^\[(?=[^\]]*\d)(?=[^\]]*[.,])[\d.,;\s]+\]/;
 // What an unfinished marker can look like at the end of a chunk.
 const PARTIAL = /^\[[\d.,;\s]*$/;
 
@@ -43,6 +46,12 @@ export class CitationParser {
       if (m) {
         for (const id of m[1].split(/\s*[,;]\s*/)) this.cite(id);
         this.buf = rest.slice(m[0].length);
+        continue;
+      }
+      const g = rest.match(GARBLED);
+      if (g) {
+        for (const id of g[0].match(/\d+\.\d+/g) ?? []) this.cite(id);
+        this.buf = rest.slice(g[0].length).replace(/^\s+(?=\[)/, "");
         continue;
       }
       if (PARTIAL.test(rest) && rest.length < 40) {
