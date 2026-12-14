@@ -1,0 +1,26 @@
+{
+  "name": "wikipedia-through-time",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "eval": "node --experimental-strip-types scripts/evaluate.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "mariadb": "^3.5.5",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19",
+    "typescript": "^5.9.3"
+  },
+  "engines": { "node": ">=20.9.0" }
+}

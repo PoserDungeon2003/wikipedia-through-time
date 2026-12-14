@@ -1,0 +1,27 @@
+import { NextResponse } from "next/server";
+import { query } from "@/lib/db";
+import { describeError } from "@/lib/rag";
+
+export const runtime = "nodejs";
+export const revalidate = 3600;
+
+export async function GET() {
+  try {
+    const [version, arts, vecs, topics] = await Promise.all([
+      query<{ v: string }>("SELECT VERSION() AS v"),
+      query<{ lang: string; n: number }>("SELECT lang, COUNT(*) AS n FROM article GROUP BY lang"),
+      query<{ n: number }>("SELECT COUNT(*) AS n FROM article_vector"),
+      query<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM (SELECT wikidata_id FROM article WHERE wikidata_id IS NOT NULL GROUP BY wikidata_id HAVING COUNT(DISTINCT lang) = 3) t",
+      ),
+    ]);
+    return NextResponse.json({
+      mariadb: version.rows[0].v,
+      articles: Object.fromEntries(arts.rows.map((r) => [r.lang, r.n])),
+      vectors: vecs.rows[0].n,
+      topicsInAllThree: topics.rows[0].n,
+    });
+  } catch (err) {
+    return NextResponse.json({ error: describeError(err) }, { status: 500 });
+  }
+}

@@ -9,7 +9,10 @@ CREATE TABLE IF NOT EXISTS article (
   url           VARCHAR(500) NOT NULL,
   date_modified DATETIME,                   -- when this version was saved
   text          MEDIUMTEXT   NOT NULL,      -- clean Markdown from FineWiki
+  -- Article length, stored so coverage and stub queries do not read every text.
+  text_chars    INT UNSIGNED AS (CHAR_LENGTH(text)) STORED,
   PRIMARY KEY (lang, page_id),
+  KEY lang_chars (lang, text_chars),
   KEY (wikidata_id),
   FULLTEXT (title, text)                    -- for keyword search
 ) CHARACTER SET utf8mb4;
