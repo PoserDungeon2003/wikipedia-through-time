@@ -44,7 +44,7 @@ export function CompareTab() {
     <>
       <p className="intro">
         The Finnish, Swedish and English articles on the same topic are written by different communities, not
-        translated. Name a topic and Claude compares the editions: <strong>what only one of them says</strong>, where
+        translated. Name a topic and Gemini compares the editions: <strong>what only one of them says</strong>, where
         they disagree, and differences in framing a neutral reader should know about. Every point is cited.
       </p>
       <form
@@ -129,7 +129,7 @@ export function CompareTab() {
             <h2>How the editions differ</h2>
             <div className="card">
               {state.blocks.length === 0 && state.running && (
-                <div className="loading">Claude is reading {state.sources.length} editions…</div>
+                <div className="loading">Gemini is reading {state.sources.length} editions…</div>
               )}
               <Answer blocks={state.blocks} running={state.running} active={active} onCite={setActive} />
               <Quote cite={active} sources={state.sources} />

@@ -164,6 +164,22 @@ function inline(text: string): ReactNode[] {
   );
 }
 
+/**
+ * Models often cite before the full stop ("…in 1940 [2.4]."). Move punctuation that opens the
+ * next block to the end of the cited text, so it reads "…in 1940.²" instead of "…in 1940 ².".
+ */
+function punctuationFirst(blocks: Block[]): Block[] {
+  const out = blocks.map((b) => ({ ...b }));
+  for (let i = 0; i < out.length - 1; i++) {
+    if (!out[i].cites.length) continue;
+    const m = out[i + 1].text.match(/^[.,;:!?)]+/);
+    if (!m) continue;
+    out[i].text = out[i].text.trimEnd() + m[0];
+    out[i + 1].text = out[i + 1].text.slice(m[0].length);
+  }
+  return out;
+}
+
 export function Answer({
   blocks,
   running,
@@ -178,7 +194,7 @@ export function Answer({
   return (
     <div className="answer">
       <p>
-        {blocks.map((b, i) => {
+        {punctuationFirst(blocks).map((b, i) => {
           const seen = new Set<number>();
           return (
             <Fragment key={i}>
@@ -239,7 +255,7 @@ export function Quote({ cite, sources }: { cite: { n: number; cited_text: string
   const s = sources.find((x) => x.n === cite.n);
   return (
     <div className="quote">
-      {cite.cited_text.trim()}
+      {cite.cited_text.replace(/^#+\s*/gm, "").trim()}
       {s && (
         <span className="from">
           — [{s.n}] {s.title}, {LANG_NAME[s.lang]} Wikipedia ({s.date_modified})
@@ -271,7 +287,7 @@ export function StreamFooter({ state }: { state: StreamState }) {
   const timing = [
     t.embed_ms !== undefined && `embed ${fmtMs(t.embed_ms)}`,
     `MariaDB ${fmtMs(t.sql_ms)}`,
-    state.done && `Claude ${fmtMs(state.done.ms)}`,
+    state.done && `Gemini ${fmtMs(state.done.ms)}`,
   ]
     .filter(Boolean)
     .join(" · ");

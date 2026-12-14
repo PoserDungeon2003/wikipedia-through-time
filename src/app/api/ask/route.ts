@@ -1,12 +1,12 @@
 import { NextRequest } from "next/server";
 import { articles, search, type Lang } from "@/lib/search";
-import { ndjson, streamAnswer, toSearchResults } from "@/lib/rag";
+import { buildContext, ndjson, streamAnswer } from "@/lib/rag";
 import { ASK_SYSTEM } from "@/lib/prompts";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-/** Retrieve with hybrid search in MariaDB, then let Claude answer from those articles only. */
+/** Retrieve with hybrid search in MariaDB, then let Gemini answer from those articles only. */
 export async function POST(req: NextRequest) {
   const body = (await req.json()) as { q?: string; lang?: Lang; category?: string; k?: number };
   const q = (body.q ?? "").trim();
@@ -17,8 +17,8 @@ export async function POST(req: NextRequest) {
     send({ t: "meta", stage: "retrieval", sql: r.sql, timings: r.timings, embedProvider: r.embedProvider });
     if (!r.hits.length) throw new Error("No articles found for this question.");
     const arts = await articles(r.hits);
-    const { blocks, sources } = toSearchResults(arts, 12_000);
-    send({ t: "sources", sources });
-    await streamAnswer({ system: ASK_SYSTEM, results: blocks, prompt: `Question: ${q}`, send });
+    const context = buildContext(arts, 12_000);
+    send({ t: "sources", sources: context.sources });
+    await streamAnswer({ system: ASK_SYSTEM, context, prompt: `Question: ${q}`, send });
   });
 }

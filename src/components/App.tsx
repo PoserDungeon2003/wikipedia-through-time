@@ -101,7 +101,7 @@ export function App() {
             Text © Wikipedia contributors, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
           </p>
           <p>
-            Retrieval: MariaDB <code>VECTOR(1024)</code> + HNSW index and <code>FULLTEXT</code>, fused in SQL. Answers: Claude,
+            Retrieval: MariaDB <code>VECTOR(1024)</code> + HNSW index and <code>FULLTEXT</code>, fused in SQL. Answers: Gemini,
             constrained to the retrieved articles, with citations to the exact revision.
           </p>
         </div>

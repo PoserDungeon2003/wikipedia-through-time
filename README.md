@@ -11,10 +11,10 @@ Built for the MariaDB *Wikipedia Through Time* challenge (Junction), RAG track, 
 
 | Tool | For | What happens |
 |---|---|---|
-| **Ask** | readers | Hybrid retrieval in MariaDB → Claude answers from the top 6 articles only. Each sentence carries citation numbers; click one to see the quoted passage and open the exact revision it came from. Ask in English and get answers drawn from Finnish articles. |
+| **Ask** | readers | Hybrid retrieval in MariaDB → Gemini answers from the top 6 articles only. Each sentence carries citation numbers; click one to see the quoted passage and open the exact revision it came from. Ask in English and get answers drawn from Finnish articles. |
 | **Semantic search** | readers | Search by meaning in any of the three languages. Switch between *Semantic*, *Hybrid* and *Keyword* to see what plain full-text search misses. Filter by language or by a category and all its subcategories. Each result lists its other language versions. |
 | **Fact-check** | readers, editors | Paste a claim; get a verdict (supported, partly supported, contradicted, or not in the sources) with the confirming or conflicting passages quoted. The model is told not to use its own knowledge, so the verdict reflects Wikipedia's neutral-point-of-view account, not the LLM's. |
-| **Compare languages** | readers, editors | The fi, sv and en articles on one topic are written by different communities. Claude lists what only one edition says, where they disagree, and differences in framing, all cited. |
+| **Compare languages** | readers, editors | The fi, sv and en articles on one topic are written by different communities. Gemini lists what only one edition says, where they disagree, and differences in framing, all cited. |
 | **Coverage gaps** | editors | Describe a theme: MariaDB finds related topics by meaning and shows which languages have no article or only a stub. For any category, it shows coverage per language and a to-do list of the longest Finnish articles that have no English or Swedish version. |
 
 Every view has an **Under the hood** panel with the SQL MariaDB ran and how long the embedding,
@@ -56,16 +56,18 @@ Browser ──► Next.js on Vercel (app router, Node runtime)
               │  /api/search /api/gaps            /api/ask /api/factcheck /api/compare
               │        │                                   │
               │        ▼                                   ▼
-              │  bge-m3 (question embedding)        Claude (claude-opus-5-5), search_result
-              │        │                            blocks with citations, streamed as NDJSON
+              │  bge-m3 (question embedding)        Gemini (gemini-3.8-flash), sources with
+              │        │                            numbered passages, cited inline, streamed as NDJSON
               ▼        ▼
             MariaDB 11.7+: article (FULLTEXT) · article_vector (VECTOR + HNSW) · category tree
 ```
 
 - `src/lib/search.ts`: the vector, keyword and hybrid SQL, and language-version lookups
 - `src/lib/gaps.ts`: semantic-neighbourhood and category-coverage queries
-- `src/lib/rag.ts`: articles → `search_result` blocks (one text block per paragraph, so citations
-  are short), streaming, citation mapping
+- `src/lib/rag.ts`: articles → numbered passages (`[2.4]` = source 2, paragraph 4), Gemini
+  streaming, error handling
+- `src/lib/citations.ts`: turns the passage ids Gemini writes into citations as the text streams;
+  ids that were not in the prompt are dropped, so every citation points at real text (`npm test`)
 - `src/lib/prompts.ts`: grounding rules for Ask, Fact-check and Compare
 - `src/lib/embed.ts`: bge-m3 via Ollama, any OpenAI-compatible endpoint, or Hugging Face
 - `loader/`, `db/schema.sql`, `docker-compose.yml`: the database and how it is loaded
@@ -79,11 +81,11 @@ Needs Docker and Node 20.9+.
 docker compose up -d --wait mariadb ollama   # MariaDB on :3307, Ollama on :11434
 docker compose run --rm ollama-pull          # bge-m3, once (~1.2 GB)
 docker compose run --rm --build loader       # load articles, categories, vectors (~3 min)
-cp .env.example .env.local                   # add ANTHROPIC_API_KEY for Ask/Fact-check/Compare
+cp .env.example .env.local                   # add GEMINI_API_KEY for Ask/Fact-check/Compare
 npm install && npm run dev                   # http://localhost:3000
 ```
 
-Search and coverage gaps work without a Claude key.
+Search and coverage gaps work without a Gemini key.
 
 ## Deploy to Vercel
 
@@ -97,7 +99,7 @@ The app is a standard Next.js project; Vercel needs three things reachable from 
    `EMBEDDING_PROVIDER=openai` with a hosted bge-m3 (`EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY`), or
    `EMBEDDING_PROVIDER=huggingface` with `HF_TOKEN`, or `EMBEDDING_PROVIDER=ollama` with an
    `OLLAMA_URL` that only your app can reach.
-3. **`ANTHROPIC_API_KEY`.**
+3. **`GEMINI_API_KEY`** (from [Google AI Studio](https://aistudio.google.com/apikey)); optionally `GEMINI_MODEL`.
 
 Then run `vercel deploy`, or import the repository in the Vercel dashboard and add the variables
 above. Routes that stream answers allow up to 60 s (`maxDuration`), the most a temporary or Hobby deployment accepts.

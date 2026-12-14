@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { query, vectorText } from "@/lib/db";
 import { embed } from "@/lib/embed";
 import { articles, type Lang } from "@/lib/search";
-import { ndjson, streamAnswer, toSearchResults } from "@/lib/rag";
+import { buildContext, ndjson, streamAnswer } from "@/lib/rag";
 import { COMPARE_SYSTEM } from "@/lib/prompts";
 
 export const runtime = "nodejs";
@@ -24,6 +24,20 @@ HAVING langs >= 2
 ORDER BY distance
 LIMIT 6`;
 
+// An article titled exactly like the request (case-insensitive collation), on a topic in 2+ languages.
+const EXACT_TITLE_SQL = `SELECT a.wikidata_id
+FROM article a JOIN article o ON o.wikidata_id = a.wikidata_id AND o.lang <> a.lang
+WHERE a.title = ?
+LIMIT 1`;
+
+async function titlesOf(wikidataId: string): Promise<string> {
+  const r = await query<{ t: string }>(
+    "SELECT GROUP_CONCAT(CONCAT(lang, ':', title) ORDER BY lang SEPARATOR '|') AS t FROM article WHERE wikidata_id = ?",
+    [wikidataId],
+  );
+  return r.rows[0]?.t ?? "";
+}
+
 /** Compare the Finnish, Swedish and English articles on one topic. */
 export async function POST(req: NextRequest) {
   const body = (await req.json()) as { q?: string; wikidata_id?: string };
@@ -39,6 +53,14 @@ export async function POST(req: NextRequest) {
         [vectorText(e.vector)],
       );
       if (!r.rows.length) throw new Error("No topic with more than one language version found.");
+      // A topic named exactly (in any language) beats the closest vector: the whole-article
+      // vectors of a big topic like "Finnish Civil War" can rank below one of its battles.
+      const exact = await query<{ wikidata_id: string }>(EXACT_TITLE_SQL, [q]);
+      if (exact.rows.length && exact.rows[0].wikidata_id !== r.rows[0].wikidata_id) {
+        const hit = r.rows.findIndex((x) => x.wikidata_id === exact.rows[0].wikidata_id);
+        if (hit > 0) r.rows.unshift(...r.rows.splice(hit, 1));
+        else r.rows.unshift({ wikidata_id: exact.rows[0].wikidata_id, distance: 0, langs: 2, titles: await titlesOf(exact.rows[0].wikidata_id) });
+      }
       candidates = r.rows.map((x) => ({
         wikidata_id: x.wikidata_id,
         distance: Number(x.distance),
@@ -52,14 +74,14 @@ export async function POST(req: NextRequest) {
       [wikidataId],
     );
     const arts = await articles(keys.rows);
-    const { blocks, sources } = toSearchResults(arts, 25_000);
+    const context = buildContext(arts, 25_000);
     send({ t: "meta", stage: "versions", wikidata_id: wikidataId, candidates });
-    send({ t: "sources", sources });
+    send({ t: "sources", sources: context.sources });
     await streamAnswer({
       system: COMPARE_SYSTEM,
-      results: blocks,
+      context,
       prompt: `Compare these ${arts.length} language versions of the same Wikipedia topic (Wikidata ${wikidataId}).`,
-      effort: "medium",
+      thinking: "medium",
       send,
     });
   });

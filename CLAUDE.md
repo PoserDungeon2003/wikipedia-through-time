@@ -16,10 +16,11 @@ docker compose run --rm --build loader       # load data/ into MariaDB (INSERT I
 npm run dev                                  # http://localhost:3000
 npm run build                                # what Vercel runs; also type-checks
 npx tsc --noEmit                             # type-check only
+npm test                                     # citation-parser unit test
 node scripts/evaluate.mjs [--misses] [--kw=0.15] [--hybrid-only] [http://host]   # retrieval eval, needs a running server
 ```
 
-Services always run in Docker, never on the host. There are no unit tests; `scripts/evaluate.mjs` (37 questions, hit@k/MRR) is the regression check for retrieval changes. Baseline: vector 57/76/86% hit@1/5/10, hybrid 43/81/92%.
+Services always run in Docker, never on the host. `npm test` covers the citation parser; `scripts/evaluate.mjs` (37 questions, hit@k/MRR) is the regression check for retrieval changes. Baseline: vector 57/76/86% hit@1/5/10, hybrid 43/81/92%.
 
 ## Architecture
 
@@ -27,7 +28,8 @@ Services always run in Docker, never on the host. There are no unit tests; `scri
 - `src/lib/embed.ts`: question embedding. It **must** be bge-m3 (1024 dimensions), the model that made the stored vectors. Providers: ollama, openai-compatible, huggingface.
 - `src/lib/search.ts`: all retrieval SQL (vector, keyword, weighted-RRF hybrid, category via recursive CTE).
 - `src/lib/gaps.ts`: neighbourhood-by-topic and category coverage queries.
-- `src/lib/rag.ts`: turns articles into Anthropic `search_result` blocks (one text block per paragraph) and streams `claude-opus-5-5` output as NDJSON events (`meta`, `sources`, `text`, `cite`, `error`, `done`). Uses `client.beta.messages.stream` with `fallbacks: "default"`.
+- `src/lib/rag.ts`: numbers each article's paragraphs as passage ids (`[2.4]` = source 2, paragraph 4), calls Gemini (`@google/genai`, `GEMINI_MODEL`, default `gemini-3.8-flash`) with `generateContentStream`, and streams NDJSON events (`meta`, `sources`, `text`, `cite`, `error`, `done`).
+- `src/lib/citations.ts`: streaming parser that turns inline passage ids into `cite` events (handles markers split across chunks; drops unknown ids). Covered by `npm test`.
 - `src/lib/prompts.ts`: grounding prompts. Answers must come from the sources only (the NPOV concern in the brief).
 - `src/app/api/*`: thin route handlers. `src/components/*`: client UI; `shared.tsx` has the stream hook and citation rendering.
 

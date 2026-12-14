@@ -1,15 +1,33 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { ApiError, GoogleGenAI, ThinkingLevel, type GenerateContentResponse } from "@google/genai";
+import { CitationParser } from "./citations";
 import type { FullArticle } from "./search";
 
-export const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-opus-5-5";
+export const MODEL = process.env.GEMINI_MODEL ?? "gemini-3.8-flash";
+// Tried in order when the main model is overloaded (503) or rate-limited (429) before any text is out.
+const FALLBACK_MODELS = (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.5-flash-lite,gemini-3.1-flash-lite")
+  .split(",")
+  .map((m) => m.trim())
+  .filter(Boolean);
+const RETRYABLE = new Set([429, 500, 503, 504]);
+// Under heavy load Gemini can take 50 s+ to start. Give each model this long to produce its first
+// text, and the whole answer this long, so it fits in Vercel's 60 s function limit.
+const FIRST_TEXT_MS = 15_000;
+const TOTAL_MS = 55_000;
 
-let client: Anthropic | undefined;
-function anthropic(): Anthropic {
-  client ??= new Anthropic();
+let client: GoogleGenAI | undefined;
+function gemini(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error(
+      "Answers need a Gemini API key: set GEMINI_API_KEY on the server. Search and coverage gaps work without it.",
+    );
+  }
+  // A short retry budget per model: answers must finish within Vercel's 60 s function limit.
+  client ??= new GoogleGenAI({ apiKey, httpOptions: { retryOptions: { attempts: 2, initialDelay: 1, maxDelay: 3 } } });
   return client;
 }
 
-/** A source as the browser shows it: numbered from 1, in the order Claude saw them. */
+/** A source as the browser shows it: numbered from 1, in the order the model saw them. */
 export interface Source {
   n: number;
   lang: string;
@@ -32,35 +50,40 @@ export type StreamEvent =
   | { t: "error"; message: string }
   | { t: "done"; usage?: { input_tokens: number; output_tokens: number }; model?: string; ms: number };
 
+export interface Context {
+  /** The sources as prompt text, every paragraph labelled with its id "[source.passage]". */
+  text: string;
+  sources: Source[];
+  /** Passage id ("2.4") → passage text, to resolve the model's citations. */
+  passages: Map<string, string>;
+}
+
 /**
- * Turn whole articles into search_result blocks. Each paragraph is its own text block: a
- * citation points at whole blocks, so paragraphs make citations short and checkable.
- * Articles are cut at maxChars (whole paragraphs) to bound the prompt.
+ * Number the articles and their paragraphs for the prompt. The model cites passage ids, which
+ * map back to the exact paragraph, so every citation is checkable. Articles are cut at maxChars
+ * (whole paragraphs) to bound the prompt.
  */
-export function toSearchResults(
-  arts: FullArticle[],
-  maxChars: number,
-): { blocks: Anthropic.SearchResultBlockParam[]; sources: Source[] } {
-  const blocks: Anthropic.SearchResultBlockParam[] = [];
+export function buildContext(arts: FullArticle[], maxChars: number): Context {
   const sources: Source[] = [];
+  const passages = new Map<string, string>();
+  const parts: string[] = [];
   arts.forEach((a, i) => {
-    const paras = paragraphs(a.text);
-    const content: Anthropic.TextBlockParam[] = [];
+    const n = i + 1;
+    const lines: string[] = [];
     let used = 0;
-    for (const p of paras) {
-      if (used + p.length > maxChars && content.length) break;
-      content.push({ type: "text", text: p });
-      used += p.length;
+    let p = 0;
+    for (const para of paragraphs(a.text)) {
+      if (used + para.length > maxChars && p > 0) break;
+      p++;
+      passages.set(`${n}.${p}`, para);
+      lines.push(`[${n}.${p}] ${para}`);
+      used += para.length;
     }
-    blocks.push({
-      type: "search_result",
-      source: a.url,
-      title: `[${i + 1}] ${a.title} — ${langName(a.lang)} Wikipedia, revision ${a.rev_id} (${a.date_modified ?? "date unknown"})`,
-      content,
-      citations: { enabled: true },
-    });
+    parts.push(
+      `<source n="${n}" title="${a.title.replace(/"/g, "'")}" edition="${langName(a.lang)} Wikipedia" revision="${a.rev_id}" date="${a.date_modified ?? "unknown"}">\n${lines.join("\n\n")}\n</source>`,
+    );
     sources.push({
-      n: i + 1,
+      n,
       lang: a.lang,
       page_id: a.page_id,
       wikidata_id: a.wikidata_id,
@@ -72,7 +95,7 @@ export function toSearchResults(
       total_chars: a.text.length,
     });
   });
-  return { blocks, sources };
+  return { text: parts.join("\n\n"), sources, passages };
 }
 
 /** Split Markdown into paragraphs; glue short lines (headings, list items) to what follows. */
@@ -95,58 +118,94 @@ export function langName(lang: string): string {
   return { fi: "Finnish", sv: "Swedish", en: "English" }[lang] ?? lang;
 }
 
-/**
- * Stream one grounded answer. Text and citations are forwarded as they arrive; a citation's
- * search_result_index maps back to the numbered source.
- */
+// Finish reasons that mean the answer was withheld or cut, with what to tell the reader.
+const STOPPED: Record<string, string> = {
+  SAFETY: "Gemini stopped this answer for safety reasons.",
+  PROHIBITED_CONTENT: "Gemini declined to answer this request.",
+  BLOCKLIST: "Gemini declined to answer this request.",
+  SPII: "Gemini stopped because the answer would contain sensitive personal information.",
+  RECITATION: "Gemini stopped because the answer quoted too much text verbatim.",
+  MAX_TOKENS: "The answer was cut off at the length limit.",
+};
+
+/** Stream one grounded answer; citations are resolved from passage ids as the text arrives. */
 export async function streamAnswer(opts: {
   system: string;
-  results: Anthropic.SearchResultBlockParam[];
+  context: Context;
   prompt: string;
-  effort?: "low" | "medium" | "high";
+  thinking?: "low" | "medium";
   send: (e: StreamEvent) => void;
 }): Promise<void> {
-  if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
-    throw new Error("Answers need a Claude API key: set ANTHROPIC_API_KEY on the server. Search and coverage gaps work without it.");
-  }
+  const ai = gemini();
   const t = performance.now();
-  // Claude Opus 5.5 can decline a request in a policy category; "default" fallbacks let the API
-  // retry on a suitable model inside the same call instead of returning a bare refusal.
-  const stream = anthropic().beta.messages.stream({
-    model: MODEL,
-    max_tokens: 16000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    output_config: { effort: opts.effort ?? "low" },
-    system: opts.system,
-    messages: [{ role: "user", content: [...opts.results, { type: "text", text: opts.prompt }] }],
+  let started = false;
+  const parser = new CitationParser(opts.context.passages, (e) => {
+    started = true;
+    opts.send(e);
   });
 
-  // Text blocks are numbered in the order they appear, so the browser can attach citations.
-  const blockMap = new Map<number, number>();
-  for await (const ev of stream) {
-    if (ev.type === "content_block_start" && ev.content_block.type === "text") {
-      blockMap.set(ev.index, blockMap.size);
-      if (ev.content_block.text) opts.send({ t: "text", block: blockMap.get(ev.index)!, text: ev.content_block.text });
-    } else if (ev.type === "content_block_delta") {
-      const block = blockMap.get(ev.index);
-      if (block === undefined) continue;
-      if (ev.delta.type === "text_delta") {
-        opts.send({ t: "text", block, text: ev.delta.text });
-      } else if (ev.delta.type === "citations_delta" && ev.delta.citation.type === "search_result_location") {
-        const c = ev.delta.citation;
-        opts.send({ t: "cite", block, n: c.search_result_index + 1, cited_text: c.cited_text });
+  let last: GenerateContentResponse | undefined;
+  let model = MODEL;
+  const models = [MODEL, ...FALLBACK_MODELS];
+  for (const [i, candidate] of models.entries()) {
+    model = candidate;
+    const isLast = i === models.length - 1;
+    const remaining = TOTAL_MS - (performance.now() - t);
+    const abort = new AbortController();
+    // The last model may use all the time left; the others only their first-text window.
+    let timer = setTimeout(() => abort.abort(), isLast ? remaining : Math.min(FIRST_TEXT_MS, remaining));
+    try {
+      const stream = await ai.models.generateContentStream({
+        model,
+        contents: [{ role: "user", parts: [{ text: `${opts.context.text}\n\n${opts.prompt}` }] }],
+        config: {
+          systemInstruction: opts.system,
+          maxOutputTokens: 8192,
+          thinkingConfig: { thinkingLevel: opts.thinking === "medium" ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW },
+          abortSignal: abort.signal,
+        },
+      });
+      for await (const chunk of stream) {
+        last = chunk;
+        if (chunk.promptFeedback?.blockReason) {
+          opts.send({ t: "error", message: `Gemini declined this request (${chunk.promptFeedback.blockReason}).` });
+          break;
+        }
+        const text = chunk.text;
+        if (text) {
+          // Once text flows, the first-text deadline no longer applies (only the total does).
+          if (!started && !isLast) {
+            clearTimeout(timer);
+            timer = setTimeout(() => abort.abort(), Math.max(TOTAL_MS - (performance.now() - t), 1_000));
+          }
+          parser.push(text);
+        }
       }
+      clearTimeout(timer);
+      break;
+    } catch (err) {
+      clearTimeout(timer);
+      const timedOut = abort.signal.aborted;
+      if (timedOut && started) throw new Error("Gemini took too long to finish this answer — the part above is incomplete.");
+      if (err instanceof ApiError && err.status === 404) {
+        throw new Error(`Gemini model "${model}" was not found — check GEMINI_MODEL and GEMINI_FALLBACK_MODELS.`);
+      }
+      // Switch models only if nothing reached the reader yet, so an answer is never spliced.
+      const retryable = timedOut || (err instanceof ApiError && RETRYABLE.has(err.status));
+      if (!retryable || started) throw err;
+      if (isLast) throw new Error("Gemini is overloaded right now (every model was tried) — please try again in a minute.");
+      opts.send({ t: "meta", stage: "fallback", from: model, reason: timedOut ? "slow" : (err as ApiError).status });
     }
   }
-  const final = await stream.finalMessage();
-  if (final.stop_reason === "refusal") {
-    opts.send({ t: "error", message: "The model declined to answer this request." });
-  }
+  parser.flush();
+
+  const reason = last?.candidates?.[0]?.finishReason;
+  if (reason && STOPPED[reason]) opts.send({ t: "error", message: STOPPED[reason] });
+  const usage = last?.usageMetadata;
   opts.send({
     t: "done",
-    model: final.model,
-    usage: { input_tokens: final.usage.input_tokens, output_tokens: final.usage.output_tokens },
+    model: last?.modelVersion ?? model,
+    usage: usage ? { input_tokens: usage.promptTokenCount ?? 0, output_tokens: usage.candidatesTokenCount ?? 0 } : undefined,
     ms: Math.round(performance.now() - t),
   });
 }
@@ -172,9 +231,12 @@ export function ndjson(run: (send: (e: StreamEvent) => void) => Promise<void>): 
 }
 
 export function describeError(err: unknown): string {
-  if (err instanceof Anthropic.AuthenticationError) return "Claude API key is missing or invalid (ANTHROPIC_API_KEY).";
-  if (err instanceof Anthropic.RateLimitError) return "Claude API rate limit reached — try again in a moment.";
-  if (err instanceof Anthropic.APIError) return `Claude API error ${err.status ?? ""}: ${err.message}`;
+  if (err instanceof ApiError) {
+    if (err.status === 400 && /api key/i.test(err.message)) return "The Gemini API key is invalid (GEMINI_API_KEY).";
+    if (err.status === 401 || err.status === 403) return "The Gemini API key was rejected (GEMINI_API_KEY).";
+    if (err.status === 429) return "Gemini rate limit or quota reached — try again in a moment.";
+    return `Gemini API error ${err.status}: ${err.message.slice(0, 300)}`;
+  }
   if (err instanceof Error) return err.message;
   return String(err);
 }

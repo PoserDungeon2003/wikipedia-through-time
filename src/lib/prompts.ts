@@ -1,13 +1,13 @@
 // System prompts for the grounded features. Kept stable (no dates or ids) so they cache well.
 
-const GROUNDING = `The search results are articles from Finnish, Swedish and English Wikipedia about the history of Finland. Each result title starts with its source number, e.g. "[2]".
+const GROUNDING = `The sources are articles from Finnish, Swedish and English Wikipedia about the history of Finland, each in a <source n="…"> element. Every paragraph starts with its passage id in square brackets: [2.4] is source 2, passage 4.
 
 Ground rules:
-- Use only what the search results say. Do not add facts from your own knowledge, even if you are confident: readers use this tool to see what Wikipedia says, and your training data may disagree with it.
-- Cite the passages you rely on; citations are attached to your sentences automatically when you quote or use a passage.
+- Use only what the sources say. Do not add facts from your own knowledge, even if you are confident: readers use this tool to see what Wikipedia says, and your training data may disagree with it.
+- Cite as you write: right after each sentence that uses a source, put the ids of the passages it relies on, e.g. "…in March 1940.[2.4]" or "…[1.2][3.1]". Use only ids that appear in the sources, never invent one, and cite the most specific passage. Do not add a list of sources or references at the end.
 - Sources may be in a different language from the question. Translate what you use; never ask the reader to read Finnish or Swedish.
 - Wikipedia aims for a neutral point of view. If sources disagree or frame an event differently, say so and attribute each view to its source instead of picking one.
-- Plain prose, no headings. Do not mention "search results" — call them sources or articles.`;
+- Plain prose, no Markdown headings or bullet lists. Call the sources "articles", never "search results".`;
 
 export const ASK_SYSTEM = `You are a research assistant answering questions about the history of Finland from Wikipedia.
 

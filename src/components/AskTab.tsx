@@ -10,7 +10,7 @@ const COPY: Record<Variant, { intro: React.ReactNode; placeholder: string; butto
     intro: (
       <>
         Ask a question in any language. MariaDB finds the most relevant articles (vector + full-text in one query), and
-        Claude answers <strong>only from those articles</strong>, citing the passage behind each sentence. Click a
+        Gemini answers <strong>only from those articles</strong>, citing the passage behind each sentence. Click a
         number to see the exact text, and open the revision it came from.
       </>
     ),
@@ -98,7 +98,7 @@ export function AskTab({ variant }: { variant: Variant }) {
             <h2>{variant === "ask" ? "Answer" : "Verdict"}</h2>
             <div className="card">
               {verdict && <div className={`verdict ${verdict.split(" ")[0]}`}>{verdict.toLowerCase()}</div>}
-              {blocks.length === 0 && answering && <div className="loading">Claude is reading {state.sources.length} articles…</div>}
+              {blocks.length === 0 && answering && <div className="loading">Gemini is reading {state.sources.length} articles…</div>}
               <Answer blocks={blocks} running={state.running} active={active} onCite={setActive} />
               <Quote cite={active} sources={state.sources} />
             </div>
